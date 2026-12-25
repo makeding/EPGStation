@@ -13,6 +13,7 @@ export interface RomajiResult {
 }
 
 export interface BangumiProgram {
+  endAt?: number
   id: number
   name?: string
   channelId?: number
@@ -42,10 +43,14 @@ export interface Candidate {
   programs: BangumiProgram[]
 }
 
+export const animeFilters: {
+  genres: Array<{ genre: number; subGenre: number }>
+  durationMin: number
+}
 export interface BangumiRulePayload {
   isTimeSpecification: false
   bangumiId: number
-  searchOption: {
+  searchOption: typeof animeFilters & {
     keyword: string
     keyCS: false
     keyRegExp: false

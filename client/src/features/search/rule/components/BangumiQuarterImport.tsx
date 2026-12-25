@@ -4,12 +4,21 @@ import FormControlLabel from '@mui/material/FormControlLabel'
 import MenuItem from '@mui/material/MenuItem'
 import TextField from '@mui/material/TextField'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { ProgramDialog } from '@/features/guide/ProgramDialog'
+import {
+  DEFAULT_GUIDE_PROGRAM_DETAIL_SETTING,
+  type GuideReserveIndex,
+} from '@/features/guide/guideRequests'
+import type { RuleListPageProps } from '../RuleListPage'
+import { createReserveIndexRequest, toDialogProgram } from '../lib/programDisplay'
 import type { RuleListItem, SearchChannelOption, SearchRuleApiRepository } from '../api'
 import type { SearchRulePayload } from '../query'
 import {
   type BangumiRulePayload,
   type BangumiSubject,
   type Candidate,
+  animeFilters,
   candidateGroups,
   createRule,
   defaultCandidateIndices,
@@ -66,7 +75,11 @@ interface InitialState {
   status: string
 }
 
-export interface BangumiQuarterImportProps {
+export interface BangumiQuarterImportProps extends Pick<
+  RuleListPageProps,
+  'settings' | 'onSnackbar'
+> {
+  encodeModes: readonly string[]
   apiRepository: SearchRuleApiRepository
   onCreated: () => void
 }
@@ -182,7 +195,36 @@ function resultLabel(choice: Choice): string {
   return `${labels[choice.result]}${choice.detail ? `: ${choice.detail}` : ''}`
 }
 
-export function BangumiQuarterImport({ apiRepository, onCreated }: BangumiQuarterImportProps) {
+export function BangumiQuarterImport({
+  apiRepository,
+  onCreated,
+  settings,
+  onSnackbar,
+  encodeModes,
+}: BangumiQuarterImportProps) {
+  const navigate = useNavigate()
+  const [detailSetting, setDetailSetting] = useState(DEFAULT_GUIDE_PROGRAM_DETAIL_SETTING)
+  const [loadingReserve, setLoadingReserve] = useState(false)
+  const [dialog, setDialog] = useState<{
+    program: Candidate['program']
+    index: GuideReserveIndex
+    open: boolean
+    subjectId: number
+    choiceIndex: number
+  } | null>(null)
+  const openReserve = async (
+    program: Candidate['program'],
+    subjectId: number,
+    choiceIndex: number,
+  ) => {
+    const request = createReserveIndexRequest([program])
+    if (!request) return
+    setLoadingReserve(true)
+    const result = await apiRepository.fetchReserveIndex(request)
+    setLoadingReserve(false)
+    if (!result.ok) return onSnackbar({ text: result.message, severity: 'error' })
+    setDialog({ program, index: result.value, open: true, subjectId, choiceIndex })
+  }
   const initial = useMemo(initialState, [])
   const [user, setUser] = useState(initial.user)
   const [quarter, setQuarter] = useState(initial.quarter)
@@ -310,6 +352,7 @@ export function BangumiQuarterImport({ apiRepository, onCreated }: BangumiQuarte
       const found = await searchTitle(subject.name, async (keyword) => {
         const result = await apiRepository.searchSchedules({
           option: {
+            ...animeFilters,
             keyword,
             keyCS: false,
             keyRegExp: false,
@@ -682,7 +725,22 @@ export function BangumiQuarterImport({ apiRepository, onCreated }: BangumiQuarte
                           }
                           label={`${choice.candidate.program.name ?? item.subject.name} · ${choice.channelLabel} · ${formatDate(choice.candidate.program.startAt)} · ${formatTime(choice.candidate.startSeconds)}–${formatTime(choice.candidate.startSeconds + 7_200)}`}
                         />
-                        <span className={styles.bangumiChoiceDetail}>検索: {item.keyword}</span>
+                        <span className={styles.bangumiChoiceDetail}>
+                          検索: {item.keyword}
+                          <Button
+                            size="small"
+                            disabled={busy || loadingReserve}
+                            onClick={() =>
+                              void openReserve(
+                                choice.candidate.program,
+                                item.subject.id,
+                                choiceIndex,
+                              )
+                            }
+                          >
+                            単発予約
+                          </Button>
+                        </span>
                         <div className={styles.bangumiDirectoryRow}>
                           <TextField
                             label="保存先"
@@ -762,6 +820,35 @@ export function BangumiQuarterImport({ apiRepository, onCreated }: BangumiQuarte
             {invalidSelection ? '選択した候補の保存先を確認してください。' : ''}
           </div>
         </>
+      )}
+      {dialog && (
+        <ProgramDialog
+          open={dialog.open}
+          program={toDialogProgram(dialog.program)}
+          reserveIndex={dialog.index}
+          settings={settings}
+          detailSetting={detailSetting}
+          encodeModes={encodeModes}
+          onClose={(next) => {
+            setDetailSetting(next)
+            setDialog({ ...dialog, open: false })
+          }}
+          onExited={() => setDialog(null)}
+          onNavigate={navigate}
+          onSnackbar={onSnackbar}
+          onAddReserve={async (payload) => {
+            const result = await apiRepository.addProgramReserve(payload)
+            if (result.ok)
+              updateChoice(dialog.subjectId, dialog.choiceIndex, (current) => ({
+                ...current,
+                selected: false,
+              }))
+            return result.ok
+          }}
+          onDeleteReserve={async (id) => (await apiRepository.deleteReserve(id)).ok}
+          onUnlockSkipReserve={async (id) => (await apiRepository.unlockSkipReserve(id)).ok}
+          onUnlockOverlapReserve={async (id) => (await apiRepository.unlockOverlapReserve(id)).ok}
+        />
       )}
     </section>
   )

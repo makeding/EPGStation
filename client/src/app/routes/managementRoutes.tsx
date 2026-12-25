@@ -106,6 +106,7 @@ export function managementRoutes({
         path="/rule"
         element={
           <RuleListPage
+            encodeModes={getRecordedEncodeModes(activeServerConfig)}
             isNavigationOpen={drawerLayout.isDrawerOpen}
             onNavigationClick={onNavigationClick}
             settings={dashboardSettings}

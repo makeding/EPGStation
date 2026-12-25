@@ -24,6 +24,7 @@ import { SEARCH_RULE_QUERY_KEY, buildRuleListRequest, parseRuleRoute } from './q
 import styles from './SearchRulePage.module.css'
 
 export interface RuleListPageProps {
+  encodeModes?: readonly string[]
   isNavigationOpen: boolean
   onNavigationClick: () => void
   settings: SettingsConsumerValue
@@ -54,6 +55,7 @@ export interface RuleListPageProps {
 }
 
 export function RuleListPage({
+  encodeModes = [],
   isNavigationOpen,
   onNavigationClick,
   settings,
@@ -316,6 +318,9 @@ export function RuleListPage({
         />
         {!isEditMode ? (
           <BangumiQuarterImport
+            settings={settings}
+            encodeModes={encodeModes}
+            onSnackbar={onSnackbar}
             apiRepository={apiRepository}
             onCreated={() => void query.refetch()}
           />

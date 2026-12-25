@@ -110,23 +110,26 @@ export function filterQuarter(subjects, month) {
   )
 }
 
+export const animeFilters = {
+  genres: [
+    { genre: 7, subGenre: 0 },
+    { genre: 7, subGenre: 1 },
+  ],
+  durationMin: 601,
+}
+
+function titleKey(value) {
+  return value
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, '')
+}
+
 export function keywordVariants(title) {
-  const chars = Array.from(title.trim())
-  const max = Math.min(chars.length, 50)
-  const min = Math.ceil(max / 2)
-  const variants = []
-  for (let length = max; length >= min; length--) {
-    const value = chars.slice(0, length).join('').trim()
-    if (value && !variants.includes(value)) variants.push(value)
-  }
-  for (let start = 1; start + min <= chars.length; start++) {
-    const value = chars
-      .slice(start, start + min)
-      .join('')
-      .trim()
-    if (value && !variants.includes(value)) variants.push(value)
-  }
-  return variants
+  const full = Array.from(title.trim()).slice(0, 50).join('')
+  const parts = full.normalize('NFKC').match(/[\p{L}\p{N}]+/gu) ?? []
+  // EPGStation ANDs space-separated terms. Keep every word when punctuation differs.
+  return [...new Set([full, parts.join(' ')])].filter(Boolean)
 }
 
 // A completed work item is published immediately; at most `limit` scans run at once.
@@ -142,8 +145,19 @@ export async function scanWithConcurrency(subjects, limit, scan, publish) {
 }
 
 export async function searchTitle(title, search) {
+  const key = titleKey(title)
   for (const keyword of keywordVariants(title)) {
-    const programs = await search(keyword)
+    const programs = (await search(keyword)).filter(
+      (program) =>
+        program.endAt - program.startAt >= animeFilters.durationMin * 1000 &&
+        [1, 2, 3].some((i) =>
+          animeFilters.genres.some(
+            (g) => program[`genre${i}`] === g.genre && program[`subGenre${i}`] === g.subGenre,
+          ),
+        ) &&
+        key &&
+        titleKey(program.name ?? '').includes(key),
+    )
     if (programs.length) return { keyword, programs }
   }
   return { keyword: '', programs: [] }
@@ -260,6 +274,7 @@ export function createRule(subject, keyword, candidate, channel, month, rangeSec
     isTimeSpecification: false,
     bangumiId: subject.id,
     searchOption: {
+      ...animeFilters,
       keyword,
       keyCS: false,
       keyRegExp: false,

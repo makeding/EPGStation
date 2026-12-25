@@ -13,6 +13,8 @@ import { DefaultSettingsFactory } from '@/shared/settings/defaultSettings'
 import {
   createRule,
   hasDuplicateRule,
+  searchTitle,
+  keywordVariants,
   type BangumiSubject,
   type Candidate,
 } from '@/lib/bangumiImport.mjs'
@@ -160,6 +162,31 @@ describe('fork reserve option contract', () => {
 })
 
 describe('Bangumi-generated rule contract', () => {
+  it('rejects unrelated fragments, tokusatsu and promos while retaining punctuation variants', async () => {
+    for (const title of [
+      'ジャイアントお嬢様',
+      'アルカナディア',
+      '欠けた月のメルセデス',
+      'ムルシエラゴ',
+    ]) {
+      expect(keywordVariants(title)).toEqual([title])
+    }
+    const program = {
+      id: 1,
+      name: 'アニメ「アルカナディア」＃１',
+      genre1: 7,
+      subGenre1: 0,
+      startAt: 0,
+      endAt: 601000,
+    }
+    const result = await searchTitle('アルカナディア', async () => [
+      program,
+      { ...program, endAt: 600000 },
+      { ...program, subGenre1: 2 },
+      { ...program, name: 'ふしぎの海のナディア' },
+    ])
+    expect(result.programs).toEqual([program])
+  })
   it('links the subject, removes data broadcasts, and remains duplicate-safe', () => {
     const subject: BangumiSubject = {
       id: 500,
@@ -185,6 +212,13 @@ describe('Bangumi-generated rule contract', () => {
 
     expect(rule).toMatchObject({
       bangumiId: 500,
+      searchOption: {
+        durationMin: 601,
+        genres: [
+          { genre: 7, subGenre: 0 },
+          { genre: 7, subGenre: 1 },
+        ],
+      },
       reserveOption: { removeDataBroadcast: true },
       saveOption: { directory: '2026-10/9-example-anime' },
     })

@@ -146,6 +146,8 @@ test('previews Bangumi candidates, recovers a scan failure, and creates only aft
       json: [
         {
           id: 6101,
+          genre1: 7,
+          subGenre1: 0,
           name: 'Synthetic Autumn Anime',
           channelId: 4101,
           startAt: Date.parse('2026-10-23T00:30:00+09:00'),
@@ -168,6 +170,17 @@ test('previews Bangumi candidates, recovers a scan failure, and creates only aft
   await expect(confirm).toBeEnabled()
   expect(created).toHaveLength(0)
   await importer.locator('summary').filter({ hasText: 'Synthetic Autumn Anime' }).click()
+  await importer.getByRole('button', { name: '単発予約' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Synthetic Autumn Anime' })
+  const reserve = page.waitForRequest(
+    (r) => r.method() === 'POST' && r.url().endsWith('/api/reserves'),
+  )
+  await dialog.getByRole('button', { name: '予約', exact: true }).click()
+  expect((await reserve).postDataJSON()).toMatchObject({ programId: 6101 })
+  await expect(dialog).toBeHidden()
+  await expect(importer.getByRole('checkbox')).not.toBeChecked()
+  expect(created).toHaveLength(0)
+  await importer.getByRole('checkbox').check()
   const directory = importer.getByLabel('保存先', { exact: true })
   await directory.fill('../invalid')
   await expect(confirm).toBeDisabled()
