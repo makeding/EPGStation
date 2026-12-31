@@ -6,6 +6,7 @@ export interface BufferedWriteStreamOptions {
     warningThreshold: number; // 警告閾値 (0-100 パーセント)
     logger: ILogger;
     reserveId: number; // ログ識別用
+    onInputBytes?: (bytes: number) => void;
 }
 
 /**
@@ -19,6 +20,7 @@ class BufferedWriteStream extends stream.Writable {
     private warningThreshold: number;
     private logger: ILogger;
     private reserveId: number;
+    private readonly onInputBytes?: (bytes: number) => void;
     private hasWarnedHighUsage: boolean = false;
     private hasWarnedOverflow: boolean = false;
     private drainPending: boolean = false;
@@ -37,6 +39,7 @@ class BufferedWriteStream extends stream.Writable {
         this.warningThreshold = options.warningThreshold;
         this.logger = options.logger;
         this.reserveId = options.reserveId;
+        this.onInputBytes = options.onInputBytes;
     }
 
     /**
@@ -62,6 +65,8 @@ class BufferedWriteStream extends stream.Writable {
         // バッファに追加
         this.chunks.push(chunk);
         this.totalBuffered += chunk.length;
+        // ディスクの書き込みが遅れている間も、録画に必要な入力レートを計測する。
+        this.onInputBytes?.(chunk.length);
 
         // バッファ状態をチェックして警告をログに記録
         this.checkBufferStatus();

@@ -18,7 +18,7 @@ export default class VideoUtil implements IVideoUtil {
     private log: ILogger | undefined;
 
     constructor(
-        @inject('IConfiguration') configuration: IConfiguration,
+        @inject('IConfiguration') private readonly configuration: IConfiguration,
         @inject('IVideoFileDB') videoFileDB: IVideoFileDB,
         @inject('ILoggerModel') @optional() logger?: ILoggerModel,
     ) {
@@ -45,11 +45,12 @@ export default class VideoUtil implements IVideoUtil {
     }
 
     public getParentDirPath(name: string): string | null {
-        if (name === 'tmp' && typeof this.config.recordedTmp !== 'undefined') {
-            return this.config.recordedTmp;
+        const { recorded, recordedTmp } = this.configuration.getConfig();
+        if (name === 'tmp' && typeof recordedTmp !== 'undefined') {
+            return recordedTmp;
         }
 
-        for (const r of this.config.recorded) {
+        for (const r of recorded) {
             if (r.name === name) {
                 return r.path;
             }

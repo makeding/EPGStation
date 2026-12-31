@@ -73,7 +73,7 @@ class RecordingUtilModel implements IRecordingUtilModel {
 
     constructor(
         @inject('ILoggerModel') logger: ILoggerModel,
-        @inject('IConfiguration') configuration: IConfiguration,
+        @inject('IConfiguration') private readonly configuration: IConfiguration,
         @inject('IExecutionManagementModel') executeManagementModel: IExecutionManagementModel,
         @inject('IChannelDB') channelDB: IChannelDB,
         @inject('IProgramDB') programDB: IProgramDB,
@@ -173,22 +173,23 @@ class RecordingUtilModel implements IRecordingUtilModel {
         isEnableTmp: boolean,
         isReserveFile: boolean,
     ): Promise<RecFilePathInfo> {
-        // 親ディレクトリ
+        // 保存先は録画ごとに最新の設定から選び、設定の再読み込み後も同じスナップショットで確保する。
+        const { recorded, recordedTmp } = this.configuration.getConfig();
         let parentDir: RecordedDirInfo | null = null;
         let subDir = ''; // サブディレクトリ
 
-        if (isEnableTmp === true && typeof this.config.recordedTmp !== 'undefined') {
+        if (isEnableTmp === true && typeof recordedTmp !== 'undefined') {
             // 一時ディレクトリに保存する
             parentDir = {
                 name: 'tmp',
-                path: this.config.recordedTmp,
+                path: recordedTmp,
             };
         } else {
             if (reserve.parentDirectoryName === null) {
                 // 設定がない場合は recorded の戦闘に定義されている保存先を使用する
-                parentDir = this.config.recorded[0];
+                parentDir = recorded[0];
             } else {
-                for (const d of this.config.recorded) {
+                for (const d of recorded) {
                     // parentDirectoryName に一致する親ディレクトリ設定を探す
                     if (d.name === reserve.parentDirectoryName) {
                         parentDir = d;
@@ -199,7 +200,7 @@ class RecordingUtilModel implements IRecordingUtilModel {
 
             if (parentDir === null) {
                 // 親ディレクトリが見つからなかった
-                parentDir = this.config.recorded[0];
+                parentDir = recorded[0];
             }
 
             // サブディレクトリ
@@ -340,7 +341,7 @@ class RecordingUtilModel implements IRecordingUtilModel {
             throw new Error('VideoFilePathIsNull');
         }
 
-        if (typeof this.config.recordedTmp === 'undefined') {
+        if (typeof this.configuration.getConfig().recordedTmp === 'undefined') {
             throw new Error('RecordedTmpIsUndefined');
         }
 

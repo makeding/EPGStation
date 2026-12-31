@@ -34,6 +34,7 @@ import IDropCheckerModel from './IDropCheckerModel.js';
 import IRecorderModel, { RecordingScheduleSessionBinding } from './IRecorderModel.js';
 import IRecordingStreamCreator from './IRecordingStreamCreator.js';
 import IRecordingUtilModel, { RecFilePathInfo } from './IRecordingUtilModel.js';
+import { trackRecordingIO } from './RecordingIOPriority.js';
 import RecordingRecordedUseProvider, { RecordingSessionRecordedUse } from './RecordingRecordedUseProvider.js';
 import { isPathSelectionOverdueError, PathSelectionOverdueError } from './RecordingUtilModel.js';
 
@@ -1499,6 +1500,7 @@ class RecorderModel implements IRecorderModel {
             warningThreshold,
             logger: this.log,
             reserveId: this.reserve.id,
+            onInputBytes: trackRecordingIO(recFile, recPath.fileHandle?.fd, this.log),
         });
         bufferedWriteStream.on('error', () => undefined);
         bufferedWriteStream.setWriteStream(recFile);
