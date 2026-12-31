@@ -660,6 +660,10 @@ thumbnail: '/hoge/thumbs'
 thumbnailCmd: '%FFMPEG% -ss %THUMBNAIL_POSITION% -y -i %INPUT% -vframes 1 -f image2 -s %THUMBNAIL_SIZE% %OUTPUT%'
 ```
 
+`.mmts` の場合は `tlvdemux` が `thumbnailPosition` に最も近い HEVC ランダムアクセス映像を取り出す。
+`%INPUT%` はその 1 フレームの一時ファイル（`.hevc`）となり、二重にシークしないよう
+`-ss %THUMBNAIL_POSITION%` は除かれる。MMT/TLV 対応版の ffmpeg は不要。
+
 ### thumbnailSize
 
 #### サムネイル画像の解像度
