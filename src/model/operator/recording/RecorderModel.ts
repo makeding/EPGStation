@@ -24,6 +24,7 @@ import IRecordedDB from '../../db/IRecordedDB.js';
 import IRecordedHistoryDB from '../../db/IRecordedHistoryDB.js';
 import IReserveDB from '../../db/IReserveDB.js';
 import IVideoFileDB from '../../db/IVideoFileDB.js';
+import IRecordedEvent from '../../event/IRecordedEvent.js';
 import IRecordingEvent from '../../event/IRecordingEvent.js';
 import IConfigFile from '../../IConfigFile.js';
 import IConfiguration from '../../IConfiguration.js';
@@ -299,6 +300,7 @@ class RecorderModel implements IRecorderModel {
         @inject('TunerServerAccess') tunerServerAccess: TunerServerAccess,
         @inject('RecordingRecordedUseProvider')
         recordedUseProvider: RecordingRecordedUseProvider = new RecordingRecordedUseProvider(),
+        @inject('IRecordedEvent') private readonly recordedEvent: IRecordedEvent,
     ) {
         this.log = logger.getLogger();
         this.config = configuration.getConfig();
@@ -2399,6 +2401,19 @@ class RecorderModel implements IRecorderModel {
                 const sizeUpdate =
                     closeWait === null ? dispatchSizeUpdate() : closeWait.then(dispatchSizeUpdate, dispatchSizeUpdate);
                 this.trackFinalizationContinuation(sizeUpdate);
+
+                // 途中終了時の再録画を待たせず、writer が閉じたファイルだけを調べる。
+                const filePath = this.videoFileFulPath;
+                const id = this.recordedId;
+                if (filePath.endsWith('.mmts')) {
+                    const timingUpdate = sizeUpdate.then(async () => {
+                        const time = await this.recordingUtil.getMmtsRecordingTime(filePath);
+                        if (!time) return;
+                        await this.recordedDB.updateOnce({ id, ...time });
+                        this.recordedEvent.emitUpdateVideoFileSize(videoFileId);
+                    });
+                    this.trackFinalizationContinuation(timingUpdate.catch(error => this.log.system.error(error)));
+                }
             }
 
             // drop 情報更新

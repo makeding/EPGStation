@@ -2,6 +2,8 @@ import type * as apid from '../../../api.js';
 import Recorded from '../../db/entities/Recorded.js';
 import IStorageDeletionCandidatePort from '../operator/storage/IStorageDeletionCandidatePort.js';
 
+export type RecordedTime = Pick<Recorded, 'startAt' | 'endAt' | 'duration'>;
+
 /**
  * `findAll`/`findIds` で録画済み番組を取得する際に、関連 entity（ビデオファイル・
  * サムネイル・ドロップログ・タグ）を一緒に取得するかどうかを指定するオプション。
@@ -44,7 +46,7 @@ export default interface IRecordedDB extends IStorageDeletionCandidatePort {
      * 録画情報を 1 件更新する。
      * @param recorded 更新後の内容を持つ録画情報（id で対象行を特定する）
      */
-    updateOnce(recorded: Recorded): Promise<void>;
+    updateOnce(recorded: Recorded | (RecordedTime & { id: apid.RecordedId })): Promise<void>;
     /**
      * 録画中フラグ（`isRecording`）を `false` に落とす。録画終了時に呼ばれる想定。
      * @param recordedId 対象の録画情報 id

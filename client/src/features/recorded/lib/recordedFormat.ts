@@ -156,6 +156,18 @@ export function formatRecordedDetailGenres(item: RecordedListItem): readonly str
   return []
 }
 
+export function isCompletedMmts(item: RecordedListItem): boolean {
+  return !item.isRecording && !!item.videoFiles?.some((file) => file.filename?.endsWith('.mmts'))
+}
+
+// 再録画で分割された短い MMTS も「0 m」にならないよう秒まで表示する。
+function formatRecordedDuration(item: RecordedListItem, elapsedMs: number): string {
+  if (!isCompletedMmts(item)) return `${Math.max(0, Math.round(elapsedMs / 60000))} m`
+  const seconds = Math.max(0, Math.round(elapsedMs / 1000))
+  const minutes = Math.floor(seconds / 60)
+  return minutes === 0 ? `${seconds} s` : `${minutes} m ${seconds % 60} s`
+}
+
 export function formatRecordedDetailTime(item: RecordedListItem): string {
   if (item.startAt === undefined || item.endAt === undefined) {
     return ''
@@ -176,9 +188,9 @@ export function formatRecordedDetailTime(item: RecordedListItem): string {
     minute: '2-digit',
     hourCycle: 'h23',
   }).format(new Date(item.endAt))
-  const duration = Math.max(0, Math.round((item.endAt - item.startAt) / 60000))
+  const duration = formatRecordedDuration(item, item.endAt - item.startAt)
 
-  return `${start} ~ ${end} (${duration} m)`
+  return `${start} ~ ${end} (${duration})`
 }
 
 export function formatRecordedListTime(item: RecordedListItem): string {
@@ -199,7 +211,7 @@ export function formatRecordedTableTime(item: RecordedListItem): string {
     minute: '2-digit',
     hourCycle: 'h23',
   }).format(new Date(item.startAt))
-  const duration = Math.max(0, Math.round((item.endAt - item.startAt) / 60000))
+  const duration = formatRecordedDuration(item, item.endAt - item.startAt)
 
-  return `${start} (${duration} m)`
+  return `${start} (${duration})`
 }

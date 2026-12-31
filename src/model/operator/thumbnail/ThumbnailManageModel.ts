@@ -19,6 +19,7 @@ import ILogger from '../../ILogger.js';
 import ILoggerModel from '../../ILoggerModel.js';
 import { IPromiseQueue } from '../../IPromiseQueue.js';
 import IThumbnailManageModel from './IThumbnailManageModel.js';
+import { readMmtsThumbnail } from './MmtsThumbnail.js';
 
 /** `prepareVideoFile` 1回分の呼び出しを識別するトークン。`activePreparationRequest` と
  *  参照が一致する呼び出しだけが自分の完了処理を行えるようにする（後発の呼び出しに
@@ -190,11 +191,10 @@ export default class ThumbnailManageModel implements IThumbnailManageModel {
      * @param videoFileId: apid.VideoFileId
      */
     private async create(videoFileId: apid.VideoFileId): Promise<void> {
-        // BS4K carries data that the legacy thumbnail pipeline cannot decode reliably;
-        // preserve the fork's explicit skip behavior when channel metadata is available.
+        // MMTS は tlvdemux で映像を抽出できる。従来の BS4K TS は対象外。
         if (this.channelDB !== undefined) {
             const videoFile = await this.videoFileDB.findId(videoFileId);
-            if (videoFile !== null) {
+            if (videoFile !== null && !videoFile.filePath?.endsWith('.mmts')) {
                 const recorded = await this.recordedDB.findId(videoFile.recordedId);
                 const channel = recorded === null ? null : await this.channelDB.findId(recorded.channelId);
                 if (channel?.channelType === 'BS4K') {
@@ -232,15 +232,28 @@ export default class ThumbnailManageModel implements IThumbnailManageModel {
         const requestId = `thumbnail-request-${++this.requestSequence}`;
         const reservation = await this.reserveOutput(videoFile.recordedId, requestId);
         try {
-            const cmdStr = this.config.thumbnailCmd.replace(/%FFMPEG%/g, this.config.ffmpeg);
+            let cmdStr = this.config.thumbnailCmd.replace(/%FFMPEG%/g, this.config.ffmpeg);
+            let input = videoFilePath;
+            let position = this.config.thumbnailPosition;
+            if (videoFilePath.endsWith('.mmts')) {
+                const frame = await readMmtsThumbnail(
+                    videoFilePath,
+                    position,
+                    AbortSignal.timeout(ThumbnailManageModel.PREPARATION_TIMEOUT_MS),
+                );
+                input = path.join(reservation.temporaryDirectory as string, 'frame.hevc');
+                await fs.promises.writeFile(input, frame);
+                cmdStr = cmdStr.replace(/-ss\s+%THUMBNAIL_POSITION%(?=\s|$)/, '');
+                position = 0;
+            }
             const cmds = ProcessUtil.parseCmdStr(cmdStr);
 
             // コマンドの引数準備
             for (let i = 0; i < cmds.args.length; i++) {
                 cmds.args[i] = cmds.args[i]
-                    .replace(/%INPUT%/, videoFilePath)
+                    .replace(/%INPUT%/, input)
                     .replace(/%OUTPUT%/, reservation.temporaryPath as string)
-                    .replace(/%THUMBNAIL_POSITION%/, `${this.config.thumbnailPosition.toString(10)}`)
+                    .replace(/%THUMBNAIL_POSITION%/, position.toString(10))
                     .replace(/%THUMBNAIL_SIZE%/, this.config.thumbnailSize);
             }
 

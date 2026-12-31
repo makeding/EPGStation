@@ -11,7 +11,7 @@ import ILoggerModel from '../ILoggerModel.js';
 import IPromiseRetry from '../IPromiseRetry.js';
 import DBUtil from './DBUtil.js';
 import IDBOperator from './IDBOperator.js';
-import IRecordedDB, { FindAllOption, RecordedColumnOption } from './IRecordedDB.js';
+import IRecordedDB, { FindAllOption, RecordedColumnOption, RecordedTime } from './IRecordedDB.js';
 
 /** `IRecordedDB` の実装。詳細は `IRecordedDB` を参照。 */
 @injectable()
@@ -99,7 +99,7 @@ export default class RecordedDB implements IRecordedDB {
      * @param recorded: Recorded
      * @return Promise<void>
      */
-    public async updateOnce(recorded: Recorded): Promise<void> {
+    public async updateOnce(recorded: Recorded | (RecordedTime & { id: apid.RecordedId })): Promise<void> {
         const connection = await this.op.getConnection();
         const queryBuilder = connection.createQueryBuilder().update(Recorded).set(recorded).where({ id: recorded.id });
         await this.promieRetry.run(() => {

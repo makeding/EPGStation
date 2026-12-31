@@ -1,4 +1,5 @@
 import type { RecordedListItem } from '@/features/recorded/recordedApi'
+import { formatRecordedDetailTime, isCompletedMmts } from '@/features/recorded/lib/recordedFormat'
 import type { ReserveListItemModel } from '@/features/reserves'
 
 export function preventIOSScrollChainAtBounds(element: HTMLElement): () => void {
@@ -104,7 +105,7 @@ export function formatDashboardReserveTimeRange(item: ReserveListItemModel): str
 export function recordedMetadataLines(item: RecordedListItem): readonly string[] {
   return [
     item.channelName ?? (item.channelId === undefined ? undefined : `channel ${item.channelId}`),
-    formatDashboardTimeRange(item),
+    isCompletedMmts(item) ? formatRecordedDetailTime(item) : formatDashboardTimeRange(item),
   ].filter((line): line is string => line !== undefined && line !== '')
 }
 

@@ -2,6 +2,8 @@ import type * as apid from '../../../../api.js';
 import type { FileHandle } from 'fs/promises';
 import Reserve from '../../../db/entities/Reserve.js';
 import Recorded from '../../../db/entities/Recorded.js';
+import type VideoFile from '../../../db/entities/VideoFile.js';
+import type { RecordedTime } from '../../db/IRecordedDB.js';
 import { RecordedDirInfo } from '../../IConfigFile.js';
 
 /**
@@ -45,6 +47,8 @@ export default interface IRecordingUtilModel {
      * @param videoFileId 対象のビデオファイル id
      */
     updateVideoFileSize(videoFileId: apid.VideoFileId): Promise<void>;
+    /** 書き込み終了後の MMTS の映像提示区間を放送時刻で取得する。 */
+    getMmtsRecordingTime(source: string | VideoFile): Promise<RecordedTime | undefined>;
     /**
      * ファイル名フォーマット文字列（config.yml の recordedFormat 等）に含まれる
      * プレースホルダーを、番組・チャンネル情報で置き換えて展開する。

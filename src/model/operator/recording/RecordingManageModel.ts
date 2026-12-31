@@ -517,6 +517,11 @@ class RecordingManageModel implements IRecordingManageModel {
             // 録画中から録画済みへ変更
             try {
                 await this.recordedDB.removeRecording(r.id);
+                const mmts = r.videoFiles?.find(file => file.type === 'ts' && file.filePath.endsWith('.mmts'));
+                if (mmts) {
+                    const time = await this.recordingUtil.getMmtsRecordingTime(mmts);
+                    if (time) await this.recordedDB.updateOnce({ id: r.id, ...time });
+                }
             } catch (err: any) {
                 this.log.system.error(`failed to remove recording: ${r.id}`);
                 this.log.system.error(err);

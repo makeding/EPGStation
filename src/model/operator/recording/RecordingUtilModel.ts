@@ -5,6 +5,7 @@ import * as path from 'path';
 import type * as apid from '../../../../api.js';
 import Reserve from '../../../db/entities/Reserve.js';
 import Recorded from '../../../db/entities/Recorded.js';
+import type VideoFile from '../../../db/entities/VideoFile.js';
 import DateUtil from '../../../util/DateUtil.js';
 import FileUtil from '../../../util/FileUtil.js';
 import StrUtil from '../../../util/StrUtil.js';
@@ -12,6 +13,7 @@ import { isSubDirectoryInsideRoot } from '../../../util/SubDirectoryUtil.js';
 import IVideoUtil from '../../api/video/IVideoUtil.js';
 import IChannelDB from '../../db/IChannelDB.js';
 import IProgramDB from '../../db/IProgramDB.js';
+import type { RecordedTime } from '../../db/IRecordedDB.js';
 import IRuleDB from '../../db/IRuleDB.js';
 import IVideoFileDB from '../../db/IVideoFileDB.js';
 import IConfigFile, { RecordedDirInfo } from '../../IConfigFile.js';
@@ -21,6 +23,7 @@ import ILogger from '../../ILogger.js';
 import ILoggerModel from '../../ILoggerModel.js';
 import { saveBangumiCover } from './BangumiCoverUtil.js';
 import IRecordingUtilModel, { RecFilePathInfo } from './IRecordingUtilModel.js';
+import { probeMmtsRecordingTime } from './MmtsRecordingTime.js';
 
 /**
  * `getRecPath` の排他制御区間が `GET_REC_PATH_OWNER_TIMEOUT` を超過した場合に投げられるエラー。
@@ -510,6 +513,17 @@ class RecordingUtilModel implements IRecordingUtilModel {
         } catch (err: any) {
             this.log.system.error(`update file size error: ${videoFileId}`);
             this.log.system.error(err);
+        }
+    }
+
+    public async getMmtsRecordingTime(source: string | VideoFile): Promise<RecordedTime | undefined> {
+        const filePath = typeof source === 'string' ? source : this.videoUtil.getFullFilePathFromVideoFile(source);
+        if (filePath === null) return undefined;
+        try {
+            return await probeMmtsRecordingTime(filePath);
+        } catch (error) {
+            this.log.system.warn(`MMTS timing probe failed: ${filePath}: ${String(error)}`);
+            return undefined;
         }
     }
 

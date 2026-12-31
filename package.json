@@ -82,6 +82,7 @@
         "socket.io": "4.8.4",
         "source-map-support": "0.5.21",
         "swagger-ui-dist": "5.33.3",
+        "tlvdemux": "0.3.8",
         "typeorm": "1.1.2",
         "url-join": "5.0.0"
     },
