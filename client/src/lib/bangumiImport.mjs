@@ -47,30 +47,51 @@ export function quarterLabel(month) {
   return `${month.slice(0, 4)}年 第${(Number(month.slice(5)) + 2) / 3}四半期（${month}）`
 }
 
-export async function fetchBangumiWatching(user, request = fetch) {
-  const subjects = []
-  for (let offset = 0; ; offset += 50) {
+export async function fetchBangumiWatching(user, request = fetch, onProgress) {
+  const limit = 50
+  const fetchPage = async (index) => {
     const url = new URL(`https://api.bgm.tv/v0/users/${encodeURIComponent(user)}/collections`)
-    Object.entries({ subject_type: '2', type: '3', limit: '50', offset: String(offset) }).forEach(
-      ([key, value]) => url.searchParams.set(key, value),
-    )
+    url.searchParams.set('subject_type', '2')
+    url.searchParams.set('type', '3')
+    url.searchParams.set('limit', String(limit))
+    url.searchParams.set('offset', String(index * limit))
     const response = await request(url.toString(), { headers: { Accept: 'application/json' } })
     if (!response.ok) throw new Error(`Bangumi HTTP ${response.status}`)
     const json = await response.json()
-    const page = Array.isArray(json?.data) ? json.data : []
-    for (const item of page) {
-      if (item?.subject)
-        subjects.push({
-          id: item.subject.id,
-          name: String(item.subject.name || '').trim(),
-          nameCn: String(item.subject.name_cn || '').trim(),
-          date: String(item.subject.date || '').trim(),
-          coverUrl: String(item.subject.images?.small || item.subject.images?.grid || ''),
-        })
+    const subjects = []
+    for (const item of Array.isArray(json?.data) ? json.data : []) {
+      const subject = item?.subject
+      if (!subject) continue
+      subjects.push({
+        id: subject.id,
+        name: String(subject.name || '').trim(),
+        nameCn: String(subject.name_cn || '').trim(),
+        date: String(subject.date || '').trim(),
+        coverUrl: String(subject.images?.small || subject.images?.grid || ''),
+      })
     }
-    if (page.length === 0 || offset + page.length >= json.total || page.length < 50) break
+    return { subjects, total: json?.total }
   }
-  return subjects
+
+  const first = await fetchPage(0)
+  const pages = [first.subjects]
+  const total = Math.ceil(first.total / limit)
+  if (total > 1) {
+    let completed = 1
+    onProgress?.(completed, total)
+    await scanWithConcurrency(
+      Array.from({ length: total - 1 }, (_, i) => i + 1),
+      3,
+      async (index) => ({ index, page: await fetchPage(index) }),
+      ({ index, page }) => {
+        pages[index] = page.subjects
+        completed += 1
+        onProgress?.(completed, total)
+      },
+    )
+  }
+
+  return pages.flat()
 }
 
 export async function resolveRomaji(subject, request = fetch) {

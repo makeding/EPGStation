@@ -86,6 +86,7 @@ export function quarterLabel(month: string): string
 export function fetchBangumiWatching(
   user: string,
   request?: typeof fetch,
+  onProgress?: (completed: number, total: number) => void,
 ): Promise<BangumiSubject[]>
 export function resolveRomaji(
   subject: BangumiSubject,

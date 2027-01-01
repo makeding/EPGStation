@@ -210,6 +210,7 @@ export function SearchRulePage({
         ) : programs === null ? null : (
           <SearchResultSection
             programs={programs}
+            channelOptions={channelOptions}
             reserveIndex={reserveIndex}
             resultRef={state.resultRef}
             ruleOptionRef={state.ruleOptionRef}

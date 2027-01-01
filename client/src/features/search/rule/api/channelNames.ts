@@ -41,6 +41,7 @@ export function adaptSearchChannelOptions(
     if (isNonNegativeSafeInteger(channel.remoteControlKeyId)) {
       option.remoteControlKeyId = channel.remoteControlKeyId
     }
+    if (typeof channel.hasLogoData === 'boolean') option.hasLogoData = channel.hasLogoData
 
     return [option]
   })

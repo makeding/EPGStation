@@ -1,12 +1,13 @@
 import IconButton from '@mui/material/IconButton'
 import type { ReactNode, RefObject } from 'react'
 import type { GuideReserveIndex } from '@/features/guide/guideRequests'
-import type { SearchProgram } from '../api'
+import type { SearchChannelOption, SearchProgram } from '../api'
 import { programMeta, programName } from '../lib/programDisplay'
 import styles from '../SearchRulePage.module.css'
 
 export function SearchResultSection({
   programs,
+  channelOptions,
   reserveIndex,
   resultRef,
   ruleOptionRef,
@@ -15,6 +16,7 @@ export function SearchResultSection({
   onScrollToRuleOption,
 }: {
   programs: readonly SearchProgram[]
+  channelOptions: readonly SearchChannelOption[]
   reserveIndex: GuideReserveIndex
   resultRef: RefObject<HTMLElement | null>
   ruleOptionRef: RefObject<HTMLDivElement | null>
@@ -22,6 +24,7 @@ export function SearchResultSection({
   onProgramClick: (program: SearchProgram) => void
   onScrollToRuleOption: () => void
 }) {
+  const channelTypes = new Map(channelOptions.map(({ id, channelType }) => [id, channelType]))
   return (
     <section ref={resultRef} className={styles.result} role="region" aria-label="検索結果">
       <div className={styles.resultHeader}>
@@ -37,14 +40,19 @@ export function SearchResultSection({
               className={styles.resultItem}
               type="button"
               aria-label={programName(program)}
+              aria-describedby={`search-meta-${program.id}`}
               data-reserve-state={reserveIndex[program.id]?.type}
               onClick={() => onProgramClick(program)}
             >
               <span className={styles.programName} data-search-result-text="title">
                 {programName(program)}
               </span>
-              <span className={styles.programMeta} data-search-result-text="meta">
-                {programMeta(program)}
+              <span
+                id={`search-meta-${program.id}`}
+                className={styles.programMeta}
+                data-search-result-text="meta"
+              >
+                {programMeta(program, channelTypes)}
               </span>
               {program.description === undefined ? null : (
                 <span className={styles.programDescription} data-search-result-text="description">

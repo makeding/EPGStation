@@ -51,6 +51,7 @@ export interface SearchChannelOption {
   channelType?: string
   networkId?: number
   remoteControlKeyId?: number
+  hasLogoData?: boolean
 }
 
 export interface SearchRuleApiRepository {

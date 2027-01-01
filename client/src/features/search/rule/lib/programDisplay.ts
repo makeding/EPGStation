@@ -9,10 +9,15 @@ export function programName(program: SearchProgram): string {
   return program.name ?? `#${program.id}`
 }
 
-export function programMeta(program: SearchProgram): string {
-  const channel =
+export function programMeta(
+  program: SearchProgram,
+  channelTypes?: ReadonlyMap<number, string | undefined>,
+): string {
+  const name =
     program.channelName ??
     (program.channelId === undefined ? undefined : `channel ${program.channelId}`)
+  const type = program.channelId === undefined ? undefined : channelTypes?.get(program.channelId)
+  const channel = type ? `[${type}] ${name}` : name
   if (program.startAt === undefined || program.endAt === undefined) {
     return channel ?? ''
   }
