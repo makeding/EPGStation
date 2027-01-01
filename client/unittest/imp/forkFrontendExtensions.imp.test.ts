@@ -12,9 +12,11 @@ import { buildSearchRulePayload } from '@/features/search/rule/lib/rulePayload'
 import { DefaultSettingsFactory } from '@/shared/settings/defaultSettings'
 import {
   createRule,
+  defaultCandidateIndices,
   hasDuplicateRule,
   searchTitle,
   keywordVariants,
+  type BangumiChannel,
   type BangumiSubject,
   type Candidate,
 } from '@/lib/bangumiImport.mjs'
@@ -233,6 +235,51 @@ describe('Bangumi-generated rule contract', () => {
         rule,
       ),
     ).toBe(true)
+  })
+
+  it('selects a single default candidate prioritizing BS11 (even later) and BS11 > GR > GR-ALT at the same time', () => {
+    const channels = new Map<number, BangumiChannel>([
+      [1, { id: 1, name: 'TBS 1', channelType: 'GR', remoteControlKeyId: 6 }],
+      [2, { id: 2, name: 'MBS', channelType: 'GR-ALT', remoteControlKeyId: 4 }],
+      [3, { id: 3, name: 'BS11イレブン', channelType: 'BS', remoteControlKeyId: 11 }],
+    ])
+    const subProgram = (id: number, channelId: number, startAt: number) => ({
+      id,
+      channelId,
+      startAt,
+      genre1: 7,
+      subGenre1: 0,
+      genre2: 0x0b,
+      subGenre2: 0x05,
+    })
+    const makeCandidate = (id: number, channelId: number, startAt: number): Candidate => ({
+      channelId,
+      weekday: 5,
+      startSeconds: 0,
+      program: subProgram(id, channelId, startAt),
+      programs: [],
+    })
+
+    // Same time GR vs GR-ALT: picks only GR (single choice, not both)
+    expect(
+      defaultCandidateIndices(
+        [makeCandidate(10, 2, 1000), makeCandidate(11, 1, 1000)],
+        channels,
+        false,
+      ),
+    ).toEqual([1])
+
+    // BS11 airs later than GR & GR-ALT: still picks only BS11
+    expect(
+      defaultCandidateIndices(
+        [makeCandidate(20, 1, 1000), makeCandidate(21, 2, 1000), makeCandidate(22, 3, 5000)],
+        channels,
+        false,
+      ),
+    ).toEqual([2])
+
+    // Already linked: selects none
+    expect(defaultCandidateIndices([makeCandidate(30, 3, 1000)], channels, true)).toEqual([])
   })
 })
 

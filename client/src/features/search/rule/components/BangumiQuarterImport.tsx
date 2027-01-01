@@ -67,6 +67,7 @@ interface ImportItem {
   searching: boolean
   alreadyLinked: boolean
   linkedRuleId: number | null
+  linkedChannelIds: number[]
   linkedReserves: number | null
 }
 
@@ -235,7 +236,37 @@ function earliestStartAt(choices: readonly Choice[]): number | undefined {
   return earliest
 }
 
-function summaryChannels(choices: readonly Choice[]) {
+type ChoiceReserveState = 'reserve' | 'conflict' | 'skip' | 'overlap' | 'rule' | null
+
+function resolveChoiceReserveState(
+  choice: Choice,
+  reserveIndex: GuideReserveIndex,
+  linkedChannelIds: readonly number[],
+): ChoiceReserveState {
+  const programs =
+    choice.candidate.programs.length > 0 ? choice.candidate.programs : [choice.candidate.program]
+  for (const program of programs) {
+    const entry = reserveIndex[program.id]
+    if (entry !== undefined) return entry.type
+  }
+  if (linkedChannelIds.includes(choice.candidate.channelId)) return 'rule'
+  return null
+}
+
+function reserveStateLabel(state: ChoiceReserveState): string {
+  if (state === 'reserve') return '予約済み'
+  if (state === 'conflict') return '競合'
+  if (state === 'skip') return '除外'
+  if (state === 'overlap') return '重複'
+  if (state === 'rule') return 'ルール済み'
+  return ''
+}
+
+function summaryChannels(
+  choices: readonly Choice[],
+  reserveIndex: GuideReserveIndex,
+  linkedChannelIds: readonly number[],
+) {
   const byChannel = new Map<
     number,
     {
@@ -244,6 +275,7 @@ function summaryChannels(choices: readonly Choice[]) {
       channelNumber: string
       hasLogoData: boolean
       selected: boolean
+      reserveState: ChoiceReserveState
       weekday: number
       startSeconds: number
       startAt?: number
@@ -254,6 +286,7 @@ function summaryChannels(choices: readonly Choice[]) {
     const existing = byChannel.get(id)
     const isPendingSelected =
       choice.selected && (choice.result === '' || choice.result === 'failed')
+    const reserveState = resolveChoiceReserveState(choice, reserveIndex, linkedChannelIds)
     if (existing === undefined) {
       byChannel.set(id, {
         channelId: id,
@@ -261,12 +294,16 @@ function summaryChannels(choices: readonly Choice[]) {
         channelNumber: choice.channelNumber,
         hasLogoData: choice.hasLogoData,
         selected: isPendingSelected,
+        reserveState,
         weekday: choice.candidate.weekday,
         startSeconds: choice.candidate.startSeconds,
         startAt: choice.candidate.program.startAt,
       })
     } else {
       if (isPendingSelected) existing.selected = true
+      if (existing.reserveState === null && reserveState !== null) {
+        existing.reserveState = reserveState
+      }
       if (
         choice.candidate.program.startAt !== undefined &&
         (existing.startAt === undefined || choice.candidate.program.startAt < existing.startAt)
@@ -279,6 +316,7 @@ function summaryChannels(choices: readonly Choice[]) {
   }
   return [...byChannel.values()].sort(
     (a, b) =>
+      Number(b.reserveState !== null) - Number(a.reserveState !== null) ||
       Number(b.selected) - Number(a.selected) ||
       (a.startAt ?? Number.MAX_SAFE_INTEGER) - (b.startAt ?? Number.MAX_SAFE_INTEGER),
   )
@@ -305,7 +343,8 @@ function formatChannelWave(channelType: string): { label: string; tone: string }
   if (!normalized) return null
   if (normalized === 'BS4K') return { label: 'BS4K', tone: 'bs4k' }
   if (normalized.startsWith('BS')) return { label: 'BS', tone: 'bs' }
-  if (normalized.startsWith('GR')) return { label: '地デジ', tone: 'gr' }
+  if (normalized === 'GR-ALT') return { label: 'GR-ALT', tone: 'gr-alt' }
+  if (normalized === 'GR') return { label: '地デジ', tone: 'gr' }
   if (normalized.startsWith('CS')) return { label: 'CS', tone: 'cs' }
   return { label: normalized, tone: 'other' }
 }
@@ -395,8 +434,9 @@ export function BangumiQuarterImport({
     () => new Set(initial.items.filter((item) => item.lookupFailed).map((item) => item.subject.id)),
   )
   const [failedLogoIds, setFailedLogoIds] = useState<Set<number>>(() => new Set())
+  const [reserveIndex, setReserveIndex] = useState<GuideReserveIndex>({})
   const channelsRef = useRef(new Map<number, SearchChannelOption>())
-  const linkedRulesRef = useRef(new Map<number, RuleListItem>())
+  const linkedRulesRef = useRef(new Map<number, RuleListItem[]>())
   const subjectSummaryRefs = useRef(new Map<number, HTMLElement>())
   const busy = scanning || saving || retrying > 0
 
@@ -539,22 +579,67 @@ export function BangumiQuarterImport({
     }
   }
 
-  const applyLinkedRules = (rules: RuleListItem[]) => {
-    linkedRulesRef.current = new Map(
-      rules.flatMap((rule) =>
-        typeof rule.bangumiId === 'number' ? [[rule.bangumiId, rule] as const] : [],
+  const refreshReserveIndex = async (targetItems: readonly ImportItem[]) => {
+    const programs = targetItems.flatMap((item) =>
+      item.choices.flatMap((choice) =>
+        choice.candidate.programs.length > 0
+          ? choice.candidate.programs
+          : [choice.candidate.program],
       ),
     )
+    const request = createReserveIndexRequest(programs)
+    if (!request) {
+      setReserveIndex({})
+      return
+    }
+    try {
+      const result = await apiRepository.fetchReserveIndex(request)
+      if (result.ok) setReserveIndex(result.value)
+    } catch {
+      // Reserve badges are optional visual metadata; keep scan usable if unavailable.
+    }
+  }
+
+  const indexLinkedRules = (rules: readonly RuleListItem[]) => {
+    const grouped = new Map<number, RuleListItem[]>()
+    for (const rule of rules) {
+      if (typeof rule.bangumiId !== 'number') continue
+      const list = grouped.get(rule.bangumiId)
+      if (list) list.push(rule)
+      else grouped.set(rule.bangumiId, [rule])
+    }
+    linkedRulesRef.current = grouped
+  }
+
+  const summarizeLinked = (rules: readonly RuleListItem[] | undefined) => {
+    if (!rules || rules.length === 0) {
+      return {
+        alreadyLinked: false,
+        linkedRuleId: null,
+        linkedChannelIds: [] as number[],
+        linkedReserves: null,
+      }
+    }
+    const channelIds = [...new Set(rules.flatMap((rule) => rule.searchOption.channelIds ?? []))]
+    const reservesKnown = rules.some((rule) => typeof rule.reservesCnt === 'number')
+    const reservesSum = reservesKnown
+      ? rules.reduce((sum, rule) => sum + (rule.reservesCnt ?? 0), 0)
+      : null
+    return {
+      alreadyLinked: true,
+      linkedRuleId: rules[0].id,
+      linkedChannelIds: channelIds,
+      linkedReserves: reservesSum,
+    }
+  }
+
+  const applyLinkedRules = (rules: RuleListItem[]) => {
+    indexLinkedRules(rules)
     replaceItems((current) =>
-      current.map((item) => {
-        const linked = linkedRulesRef.current.get(item.subject.id)
-        return {
-          ...item,
-          alreadyLinked: linked !== undefined,
-          linkedRuleId: linked?.id ?? null,
-          linkedReserves: linked?.reservesCnt ?? null,
-        }
-      }),
+      current.map((item) => ({
+        ...item,
+        ...summarizeLinked(linkedRulesRef.current.get(item.subject.id)),
+      })),
     )
   }
 
@@ -569,12 +654,13 @@ export function BangumiQuarterImport({
     void refreshLinkedRules().catch(() => {
       // Cached linked counts stay visible while the backend is temporarily unavailable.
     })
+    void refreshReserveIndex(initial.items)
     // The restored snapshot is intentionally refreshed once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const scanSubject = async (subject: BangumiSubject): Promise<ImportItem> => {
-    const linked = linkedRulesRef.current.get(subject.id)
+    const linked = summarizeLinked(linkedRulesRef.current.get(subject.id))
     const item: ImportItem = {
       subject,
       keyword: '',
@@ -582,9 +668,7 @@ export function BangumiQuarterImport({
       choices: [],
       lookupFailed: false,
       searching: false,
-      alreadyLinked: linked !== undefined,
-      linkedRuleId: linked?.id ?? null,
-      linkedReserves: linked?.reservesCnt ?? null,
+      ...linked,
     }
     if (!subject.date) {
       return { ...item, reason: '放送開始日が不明のため自動選択しません' }
@@ -618,7 +702,7 @@ export function BangumiQuarterImport({
         fetch(url, { ...init, signal: AbortSignal.timeout(ROMAJI_REQUEST_TIMEOUT_MS) }),
       )
       const withRomaji = { ...subject, romaji: romaji.romaji }
-      const defaults = defaultCandidateIndices(groups, channelsRef.current, linked !== undefined)
+      const defaults = defaultCandidateIndices(groups, channelsRef.current, linked.alreadyLinked)
       return {
         ...item,
         keyword: found.keyword,
@@ -670,11 +754,7 @@ export function BangumiQuarterImport({
     setStatus('既存ルールを確認しています…')
     try {
       const existing = await loadAllRules()
-      linkedRulesRef.current = new Map(
-        existing.flatMap((rule) =>
-          typeof rule.bangumiId === 'number' ? [[rule.bangumiId, rule] as const] : [],
-        ),
-      )
+      indexLinkedRules(existing)
       setStatus('Bangumi の作品を取得しています…（1 ページ目）')
       const controller = new AbortController()
       setCollectionController(controller)
@@ -737,6 +817,7 @@ export function BangumiQuarterImport({
         setStatus(`${snapshot.length} / ${subjects.length} 作品を照合しました。`)
       })
       setUser(account)
+      void refreshReserveIndex(scanned)
       setActiveFilter(defaultFilterForItems(scanned))
       const actionableCount = scanned.filter((item) => {
         const category = classifyItem(item)
@@ -865,6 +946,7 @@ export function BangumiQuarterImport({
         } catch {
           // The per-choice creation result remains authoritative if the linked count refresh fails.
         }
+        void refreshReserveIndex(items)
       }
       setStatus('作成結果を表示しています。失敗した項目は再度作成できます。')
     } catch (caught) {
@@ -1014,7 +1096,11 @@ export function BangumiQuarterImport({
                     choice.selected && (choice.result === '' || choice.result === 'failed'),
                 )
                 const earliest = earliestStartAt(item.choices)
-                const logoChannels = summaryChannels(item.choices)
+                const logoChannels = summaryChannels(
+                  item.choices,
+                  reserveIndex,
+                  item.linkedChannelIds ?? [],
+                )
                 const badge = statusBadge(item, category, selectedChoices.length)
                 const isOpen = expandedIds.has(item.subject.id)
 
@@ -1083,13 +1169,15 @@ export function BangumiQuarterImport({
                               const showLogo = ch.hasLogoData && !failedLogoIds.has(ch.channelId)
                               const day = WEEKDAY_LABELS[ch.weekday] ?? ''
                               const timeText = `${day} ${formatTime(ch.startSeconds)}`
+                              const reservedLabel = reserveStateLabel(ch.reserveState)
                               return (
                                 <span
                                   key={ch.channelId}
                                   className={styles.bangumiSummaryLogoTile}
                                   data-selected={ch.selected ? 'true' : 'false'}
+                                  data-reserved={ch.reserveState ?? undefined}
                                   data-has-logo={showLogo ? 'true' : 'false'}
-                                  title={`${ch.channelName} (${timeText})`}
+                                  title={`${ch.channelName} (${timeText})${reservedLabel ? ` · ${reservedLabel}` : ''}`}
                                 >
                                   {showLogo ? (
                                     <img
@@ -1161,6 +1249,11 @@ export function BangumiQuarterImport({
                             const wave = formatChannelWave(choice.channelType)
                             const day = WEEKDAY_LABELS[choice.candidate.weekday] ?? ''
                             const programTitle = choice.candidate.program.name ?? item.subject.name
+                            const reserveState = resolveChoiceReserveState(
+                              choice,
+                              reserveIndex,
+                              item.linkedChannelIds ?? [],
+                            )
                             const toggleChoice = () => {
                               if (busy || settled) return
                               updateChoice(item.subject.id, choiceIndex, (current) => ({
@@ -1173,6 +1266,7 @@ export function BangumiQuarterImport({
                               <div
                                 className={styles.bangumiChannelCard}
                                 data-selected={choice.selected ? 'true' : 'false'}
+                                data-reserve-state={reserveState ?? undefined}
                                 data-result={choice.result || undefined}
                                 key={`${choice.candidate.channelId}-${choice.candidate.startSeconds}`}
                               >
@@ -1216,6 +1310,14 @@ export function BangumiQuarterImport({
                                       </span>
                                       {hasSub ? (
                                         <span className={styles.bangumiSubPill}>字幕</span>
+                                      ) : null}
+                                      {reserveState !== null ? (
+                                        <span
+                                          className={styles.bangumiReservePill}
+                                          data-state={reserveState}
+                                        >
+                                          {reserveStateLabel(reserveState)}
+                                        </span>
                                       ) : null}
                                     </div>
                                   </div>
@@ -1431,14 +1533,20 @@ export function BangumiQuarterImport({
           onSnackbar={onSnackbar}
           onAddReserve={async (payload) => {
             const result = await apiRepository.addProgramReserve(payload)
-            if (result.ok)
+            if (result.ok) {
               updateChoice(dialog.subjectId, dialog.choiceIndex, (current) => ({
                 ...current,
                 selected: false,
               }))
+              void refreshReserveIndex(items)
+            }
             return result.ok
           }}
-          onDeleteReserve={async (id) => (await apiRepository.deleteReserve(id)).ok}
+          onDeleteReserve={async (id) => {
+            const result = await apiRepository.deleteReserve(id)
+            if (result.ok) void refreshReserveIndex(items)
+            return result.ok
+          }}
           onUnlockSkipReserve={async (id) => (await apiRepository.unlockSkipReserve(id)).ok}
           onUnlockOverlapReserve={async (id) => (await apiRepository.unlockOverlapReserve(id)).ok}
         />

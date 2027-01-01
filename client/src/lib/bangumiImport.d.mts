@@ -105,6 +105,7 @@ export function searchTitle(
   search: (keyword: string) => Promise<BangumiProgram[]>,
 ): Promise<{ keyword: string; programs: BangumiProgram[] }>
 export function candidateGroups(programs: BangumiProgram[]): Candidate[]
+export function isBs11Channel(channel?: BangumiChannel): boolean
 export function isTokyoMxChannel(channel?: BangumiChannel): boolean
 export function hasSubtitles(program: BangumiProgram): boolean
 export function defaultCandidateIndices(

@@ -225,9 +225,19 @@ function tokyoParts(timestamp) {
   }
 }
 
+export function isBs11Channel(channel) {
+  const type = String(channel?.channelType || '').toUpperCase()
+  if (!type.startsWith('BS')) return false
+  if (channel?.remoteControlKeyId === 11) return true
+  const name = String(channel?.name || '')
+    .normalize('NFKC')
+    .toUpperCase()
+  return name.includes('BS11')
+}
+
 export function isTokyoMxChannel(channel) {
   const type = String(channel?.channelType || '').toUpperCase()
-  return type.startsWith('GR') && channel?.networkId === 32391
+  return type === 'GR' && channel?.networkId === 32391
 }
 
 export function hasSubtitles(program) {
@@ -237,26 +247,48 @@ export function hasSubtitles(program) {
   return false
 }
 
+function channelPriorityRank(channel) {
+  const type = String(channel?.channelType || '').toUpperCase()
+  if (isBs11Channel(channel)) return 0
+  if (type === 'BS') return 1
+  if (type === 'GR') return isTokyoMxChannel(channel) ? 3 : 2
+  if (type === 'GR-ALT') return 4
+  if (type.startsWith('BS')) return 5
+  return 6
+}
+
 export function defaultCandidateIndices(groups, channels, alreadyLinked = false) {
-  if (alreadyLinked) return []
-  // 同じ時間帯を複数チャンネルで放送している場合の初期選択。
-  // 字幕付き番組を最優先し、放送タイプは BS、地上波、地上波の中では東京 MX の順で優先する。
-  let bestKey = null
-  const indices = []
+  if (alreadyLinked || groups.length === 0) return []
+  // 初期選択は必ず 1 件に絞る。
+  // 字幕付き番組を最優先し、BS11 がある場合は放送が少し遅くても BS11 を優先する。
+  // それ以外は放送時刻の早い順とし、同時刻では BS11 → その他 BS → GR（MX 後順位）→ GR-ALT → その他 の順で選ぶ。
+  let bestIndex = 0
+  let bestTuple = null
   for (const [index, group] of groups.entries()) {
-    const type = String(channels.get(group.channelId)?.channelType || '').toUpperCase()
-    let rank
-    if (type.startsWith('BS')) rank = 0
-    else if (type.startsWith('GR')) rank = isTokyoMxChannel(channels.get(group.channelId)) ? 2 : 1
-    else rank = 3
-    const key = (hasSubtitles(group.program) ? 0 : 10) + rank
-    if (bestKey === null || key < bestKey) {
-      bestKey = key
-      indices.length = 0
+    const channel = channels.get(group.channelId)
+    const tuple = [
+      hasSubtitles(group.program) ? 0 : 1,
+      isBs11Channel(channel) ? 0 : 1,
+      group.program?.startAt ?? Number.MAX_SAFE_INTEGER,
+      channelPriorityRank(channel),
+      index,
+    ]
+    if (bestTuple === null) {
+      bestTuple = tuple
+      bestIndex = index
+      continue
     }
-    if (key === bestKey) indices.push(index)
+    for (let i = 0; i < tuple.length; i += 1) {
+      if (tuple[i] !== bestTuple[i]) {
+        if (tuple[i] < bestTuple[i]) {
+          bestTuple = tuple
+          bestIndex = index
+        }
+        break
+      }
+    }
   }
-  return indices
+  return [bestIndex]
 }
 
 export function directorySlug(subject) {
